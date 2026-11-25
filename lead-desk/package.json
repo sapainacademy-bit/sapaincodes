@@ -1,0 +1,22 @@
+{
+  "name": "sapain-lead-desk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "sapAIn Academy Lead Desk: lead follow-ups, admissions CRM, daily reports and Nyx the guide, for academic counsellors.",
+  "author": "sapAIn Academy",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "serve public --listen 3000",
+    "check": "node scripts/check.mjs",
+    "test": "npm run check && playwright test",
+    "test:setup": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "serve": "^14.2.8"
+  }
+}
