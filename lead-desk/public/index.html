@@ -735,6 +735,8 @@ const S = {
   uid:'', head:null, signed:false, profile:null, reqs:{}, intakeSeen:[], sync:{}, intake:{}
 };
 let userNs = null, mcpNs = null;
+/* HOSTED: running as the Next.js + Supabase website. Login, invites and roles come from Supabase there. */
+const HOSTED = !!(window.__LD && window.__LD.hosted);
 const HEAD_VIEWS = ['dashboard','insights','setup'];
 /* A team head is the owner or anyone given edit access. Without sign-in (a file opened locally) everyone is treated as a head. */
 /* The account must allow admin (owner or edit access) AND the person must have logged in as Admin with the password. */
@@ -883,6 +885,7 @@ async function connect(){
     S.settings = normSettings(snap.exists ? snap.data() : null); S.settingsExists = snap.exists;
     if(isHead()) setTimeout(ensureCodes, 0);
     if(S.modal && S.modal.type==='login') setTimeout(renderModal, 0);
+    if(HOSTED && S.booted && !S.sess && hostedSess()){ S.modal=null; renderModal(); afterLogin(); }
     if(S.modal && S.modal.type==='pending' && meId()){ S.modal=null; renderModal(); toast(`Welcome, ${firstName(cName(meId()))}. You're on the team now.`, 0, true); }
     if(S.view==='setup' && !S.dirty) S.draft = plain(S.settings);
     if(firstSettings && !snap.metadata.fromCache){ firstSettings=false; firstRun(); }
@@ -894,13 +897,22 @@ const todayStr = () => { const d=new Date(); return d.getFullYear()+'-'+String(d
 const dailyKey = () => 'sapain-daily-'+acctId()+'-'+(meId()||'x')+'-'+todayStr();
 const dailyDue = () => !!(S.sess && S.sess.role==='counsellor' && meId()) && !lsGet(dailyKey());
 function showDaily(){ S.modal={type:'daily'}; renderModal(); setTimeout(()=>{ const b=$('#daily-ok'); if(b) b.focus(); }, 30); }
+function hostedSess(){
+  if(!HOSTED) return false;
+  if(S.head){ setSess('admin',''); return true; }
+  const id = linkedId(); if(id){ setSess('counsellor', id); return true; }
+  return false;
+}
+function hostedWait(){ S.sess=null; S.modal={type:'hosted-wait'}; renderModal(); renderAll(); }
 function firstRun(){
-  S.booted = true; loadSess();
+  S.booted = true;
+  if(HOSTED){ if(hostedSess()) afterLogin(); else hostedWait(); return; }
+  loadSess();
   if(!sessValid()){ showLogin(); return; }
   afterLogin();
 }
-function afterLogin(){ if(isHead()) setTimeout(ensureCodes, 0); renderAll(); if(dailyDue()){ showDaily(); return; } if(!S.ranRest){ S.ranRest=true; firstRunRest(); } }
-document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState!=='visible' || !S.booted || S.modal) return; if(!sessValid()){ showLogin(); return; } if(dailyDue()) showDaily(); });
+function afterLogin(){ if(isHead()){ setTimeout(ensureCodes, 0); loadMembers(); } renderAll(); if(dailyDue()){ showDaily(); return; } if(!S.ranRest){ S.ranRest=true; firstRunRest(); } }
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState!=='visible' || !S.booted || S.modal) return; if(!sessValid()){ if(HOSTED){ if(!hostedSess()) hostedWait(); } else showLogin(); return; } if(dailyDue()) showDaily(); });
 function firstRunRest(){
   S.ranRest = true;
   if(isHead() && !S.settings.setupDone && !location.hash && !S.autoSetup){ S.autoSetup=true; goView('setup'); return; }
@@ -1430,11 +1442,11 @@ ${st==='payment' ? `  <section class="sec-card" id="sec-links">
   </section>` : ''}
 
 ${st==='team' ? `  <section class="sec-card" id="sec-team">
-    <header><div><h2>Team</h2><p>Your admissions team. Each person signs in with their own Claude account, so follow-ups are always recorded under the right name.</p></div><button class="btn" data-act="sp-add" data-path="counsellors" data-kind="counsellor">Add counsellor</button></header>
+    <header><div><h2>Team</h2><p>Your admissions team. Each person signs in with their own ${HOSTED?'email and password':'Claude account'}, so follow-ups are always recorded under the right name.</p></div><button class="btn" data-act="sp-add" data-path="counsellors" data-kind="counsellor">Add counsellor</button></header>
     <div class="grid2" style="align-items:start">
-      <div class="help"><b>Team heads</b><span>See Dashboard, Insights and Setup. Only they can change courses, fees, batches and payment plans, export or import the CRM, reassign or delete leads, and run the connections. To make someone a team head, share the Lead Desk with them with edit access.</span></div>
+      <div class="help"><b>Team heads</b><span>See Dashboard, Insights and Setup. Only they can change courses, fees, batches and payment plans, export or import the CRM, reassign or delete leads, and run the connections. ${HOSTED?'To make someone a team head, invite them below, then press Make team head.':'To make someone a team head, share the Lead Desk with them with edit access.'}</span></div>
       <div class="help"><b>Secret codes</b><span>Every counsellor gets a secret code (like SAP-K7Q4). Only team heads can see it: here, on the Dashboard's Team monitor, and in the Excel and Google Sheet exports. Use it to identify each counsellor in your own records. Press New code if one gets shared.</span></div>
-      <div class="help"><b>Counsellors</b><span>See Today, Pipeline, the CRM sheet and the Guide, and work on their leads. They can change the name everyone sees with Rename, next to their name. Share the Lead Desk with them so they can add to it but not edit it. When they first open it, they show up below for you to approve.</span></div>
+      <div class="help"><b>Counsellors</b><span>See Today, Pipeline, the CRM sheet and the Guide, and work on their leads. They can change the name everyone sees with Rename, next to their name. ${HOSTED?'Add their email below, save, then press Send invite. They get an email, choose a password, and they are in.':'Share the Lead Desk with them so they can add to it but not edit it. When they first open it, they show up below for you to approve.'}</span></div>
     </div>
     ${Object.keys(S.reqs||{}).length?`<div class="item launch"><div class="item-head"><h3>Waiting to join</h3></div>${Object.values(S.reqs).map(r=>`<div class="row" style="justify-content:space-between;gap:10px;padding:6px 0">
       <span><b data-prof="${esc(r.uid)}">Someone</b> <span class="hint" data-prof-email="${esc(r.uid)}"></span><br><span class="hint">Asked ${esc(fmt(r.at))}</span></span>
@@ -1446,15 +1458,16 @@ ${st==='team' ? `  <section class="sec-card" id="sec-team">
       ${inp(`counsellors.${i}.role`,'Role',{options:ROLES})}
       <label class="check" style="padding-bottom:8px"><input type="checkbox" data-sp-bool="counsellors.${i}.active" ${c.active!==false?'checked':''}> Active</label>
       ${owns? `<span class="hint" style="padding-bottom:10px">${owns} lead${owns===1?'':'s'}</span>` : `<button class="btn sm danger" data-act="sp-del" data-path="counsellors" data-i="${i}">Remove</button>`}
-    </div><div class="row small" style="gap:8px;justify-content:space-between"><span class="row" style="gap:8px">${c.uid?`<span class="ok">✓</span><span>Signed in as <b data-prof="${esc(c.uid)}">…</b>${c.uid===S.uid?' (you)':''}</span><button class="btn sm ghost" data-act="sp-unlink" data-i="${i}">Unlink</button>`:`<span class="muted">Not linked to an account yet. They're linked when you approve them above.</span>`}${c.uid && S.names[c.uid] && S.names[c.uid]!==c.name ? `<span class="muted">· Shows as <b>${esc(S.names[c.uid])}</b> (they renamed themselves)</span>`:''}</span>
+    </div><div class="row small" style="gap:8px;justify-content:space-between"><span class="row" style="gap:8px">${c.uid?`<span class="ok">✓</span><span>Signed in as <b data-prof="${esc(c.uid)}">…</b>${c.uid===S.uid?' (you)':''}</span>${HOSTED?hostedMemberControls(c):`<button class="btn sm ghost" data-act="sp-unlink" data-i="${i}">Unlink</button>`}`:(HOSTED?(c.email?`<button class="btn sm gold" data-act="ld-invite" data-id="${esc(c.id)}">Send invite to ${esc(c.email)}</button>`:'<span class="muted">Add their email above and save, then send the invite.</span>'):`<span class="muted">Not linked to an account yet. They're linked when you approve them above.</span>`)}${c.uid && S.names[c.uid] && S.names[c.uid]!==c.name ? `<span class="muted">· Shows as <b>${esc(S.names[c.uid])}</b> (they renamed themselves)</span>`:''}</span>
       <span class="row" style="gap:6px"><span class="muted">Secret code</span><span class="mono code-pill">${esc((S.codes||{})[c.id]||'…')}</span>${(S.codes||{})[c.id]?`<button class="btn sm ghost" data-act="code-copy" data-code="${esc(S.codes[c.id])}">Copy</button><button class="btn sm ghost" data-act="code-new" data-id="${esc(c.id)}">New code</button>`:''}</span></div></div>`; }).join('')}
-    <div class="item"><div class="item-head"><h3>Admin password</h3><button class="btn sm" data-act="pw-change">Change admin password</button></div><p class="small muted">Everyone who logs in as Admin uses this password. Counsellors log in by tapping their name. Anyone logged in stays in for up to ${SESSION_HOURS} hours, until they press Log out, or until they close the tab.</p></div>
+    ${HOSTED?'':`<div class="item"><div class="item-head"><h3>Admin password</h3><button class="btn sm" data-act="pw-change">Change admin password</button></div><p class="small muted">Everyone who logs in as Admin uses this password. Counsellors log in by tapping their name. Anyone logged in stays in for up to ${SESSION_HOURS} hours, until they press Log out, or until they close the tab.</p></div>`}
     <div class="grid2">${inp('rules.counsellorsSeeAll','Counsellors can see',{options:[['','Only their own leads (and unassigned ones)'],['1','All leads']],hint:'Team heads always see every lead.'})}</div>
   </section>` : ''}
 
 ${st==='connect' ? `  <section class="sec-card" id="sec-connect">
     <header><div><h2>Connections</h2><p>Bring new leads in from email and keep a live CRM in Google Sheets. These use your own Gmail and Google connections in Claude, so only a team head runs them.</p></div></header>
-    ${!mcpNs?'<div class="banner">Connections work when the Lead Desk is open on claude.ai, signed in as a team head.</div>':''}
+    ${HOSTED?'<div class="banner">Gmail lead intake, the live Google Sheet and the morning calendar reminders are coming in the next update of the web version. Until then, use Export Excel CRM on the Dashboard.</div>':!mcpNs?'<div class="banner">Connections work when the Lead Desk is open on claude.ai, signed in as a team head.</div>':''}
+    ${HOSTED?'':`
     <div class="item"><div class="item-head"><h3>Live CRM sheet</h3><span class="hint" id="conn-sheet">${connStatus('sheet')}</span></div>
       <div class="grid2">${inp('crm.sheetUrl','Google Sheet link',{ph:'https://docs.google.com/spreadsheets/d/…',hint:'Tabs: CRM, Follow-up log, Remarks, Concerns, Payments, Summary. The sheet is rewritten from the Lead Desk, so make changes here, not in the sheet.'})}
       <div style="display:grid;gap:8px;align-content:start;padding-top:22px"><label class="check"><input type="checkbox" data-sp-bool="crm.auto" ${d.crm&&d.crm.auto!==false?'checked':''}> Update the sheet automatically after every change</label></div></div>
@@ -1467,7 +1480,7 @@ ${st==='connect' ? `  <section class="sec-card" id="sec-connect">
     </div>
     <div class="item"><div class="item-head"><h3>Morning calendar reminders</h3></div>
       <p class="small">Every morning at 9:30, each counsellor gets a Google Calendar reminder listing their follow-ups for the day, overdue leads and fees due. Add each counsellor's email under Team so their reminder reaches them.</p>
-    </div>
+    </div>`}
   </section>` : ''}
 
 ${st==='status' ? `  <section class="sec-card" id="sec-status">
@@ -1559,7 +1572,7 @@ function viewGuide(){
   </div>
   <div class="card"><h3 style="font-size:17px;margin-bottom:8px">Who can do what</h3>
     ${table(['','Team head','Counsellor'],[['Today, Pipeline, CRM sheet, Guide','Yes','Yes (their own leads)'],['Log follow-ups, remarks, concerns, payments','Yes','Yes'],['Add a lead','Yes','Yes, for themselves'],['Dashboard and Insights','Yes','No'],['Setup: courses, fees, batches, payment plans, team','Yes','No'],['Reassign or delete leads, export or import Excel','Yes','No'],['Email intake and the Google Sheet','Yes','No']])}
-    <p class="small muted" style="margin-top:8px">Team heads are the owner and anyone given edit access to the Lead Desk. Everyone else works as a counsellor once a team head approves them under Setup → Team.</p></div>
+    <p class="small muted" style="margin-top:8px">${HOSTED?'Team heads are the people an admin marks as team head under Setup → Team. Everyone else is invited there as a counsellor.':'Team heads are the owner and anyone given edit access to the Lead Desk. Everyone else works as a counsellor once a team head approves them under Setup → Team.'}</p></div>
   <section class="nyx-card">${avatar('lg')}<div style="flex:1"><span class="who">Still unsure?</span><div class="say">Ask me in plain words, in English or Malayalam: "How do I record a payment?" or "What should I do if the call gets cut?"</div></div><button class="btn gold" data-act="chat-open">Ask Nyx</button></section>`;
 }
 /* ================= drawer ================= */
@@ -1796,6 +1809,26 @@ function timelineHTML(l){
 
 
 
+
+/* ================= hosted website: team accounts ================= */
+function hostedMemberControls(c){
+  const m = (S.members||[]).find(x=>x.user_id===c.uid); if(!m) return '';
+  const me = c.uid===S.uid;
+  return `<span class="chip">${m.active===false?'No access':m.role==='admin'?'Team head':'Counsellor'}</span>`+
+    (me ? '' : `<button class="btn sm ghost" data-act="ld-role" data-uid="${esc(c.uid)}" data-role="${m.role==='admin'?'counsellor':'admin'}">${m.role==='admin'?'Make counsellor':'Make team head'}</button><button class="btn sm ghost" data-act="ld-active" data-uid="${esc(c.uid)}" data-on="${m.active===false?'1':''}">${m.active===false?'Give access back':'Remove access'}</button>`);
+}
+async function loadMembers(){ if(!HOSTED || !isHead()) return; try{ S.members = await window.__LD.listMembers(); }catch(e){ S.members=[]; } if(S.view==='setup' && S.setupTab==='team' && !S.dirty) renderMain(); }
+async function ldInvite(id){
+  const c = (S.settings.counsellors||[]).find(x=>x.id===id); if(!c || !c.email){ toast('Add their email and save first.'); return; }
+  if(S.dirty){ if(!(await spSave())) return; }
+  try{ const r = await window.__LD.invite({email:c.email, counsellorId:c.id, name:c.name}); toast(r && r.existing ? `${c.name||c.email} already had an account, and is now linked.` : `Invite sent to ${c.email}.`); await loadMembers(); }
+  catch(e){ toast(e && e.message ? e.message : 'Couldn\'t send the invite. Try again.'); }
+}
+async function ldMember(uid, patch){
+  try{ await window.__LD.setMember({userId:uid, ...patch}); await loadMembers(); toast('Saved'); }
+  catch(e){ toast(e && e.message ? e.message : 'Couldn\'t save that change.'); }
+}
+
 /* ================= login ================= */
 const ssGet = k => { try{ return sessionStorage.getItem(k); }catch(e){ return (S._mem||{})[k]||null; } };
 const ssSet = (k,v) => { try{ if(v===null) sessionStorage.removeItem(k); else sessionStorage.setItem(k,v); }catch(e){ S._mem=S._mem||{}; S._mem[k]=v; } };
@@ -1806,8 +1839,8 @@ const SESSION_HOURS = 12;
 function loadSess(){ try{ const x=JSON.parse(ssGet('sapain-sess')||'null'); if(x && x.acct===acctId() && Date.now()-x.at < SESSION_HOURS*3600*1000) S.sess=x; }catch(e){} }
 function sessValid(){ const x=S.sess; if(!x || x.acct!==acctId() || Date.now()-x.at >= SESSION_HOURS*3600*1000) return false; if(x.role==='admin') return acctHead(); if(x.role==='counsellor'){ const c=counsellors().find(c=>c.id===x.cid && c.active!==false); if(!c) return false; return acctHead() ? true : x.cid===linkedId(); } return false; }
 function setSess(role, c){ S.sess={role, cid:c||'', acct:acctId(), at:Date.now()}; ssSet('sapain-sess', JSON.stringify(S.sess)); }
-function showLogin(){ S.login={step:'', err:'', fails:S.login.fails||0, wait:S.login.wait||0}; S.modal={type:'login'}; renderModal(); }
-function logout(){ S.sess=null; ssSet('sapain-sess', null); S.open=null; S.wiz=null; S.ranRest=false; S.autoSetup=true; S.chatOpen=false; S.view='today'; try{ history.replaceState(null,'','#today'); }catch(e){} renderAll(); showLogin(); }
+function showLogin(){ if(HOSTED){ if(!hostedSess()) hostedWait(); return; } S.login={step:'', err:'', fails:S.login.fails||0, wait:S.login.wait||0}; S.modal={type:'login'}; renderModal(); }
+function logout(){ if(HOSTED){ window.__LD.signOut(); return; } S.sess=null; ssSet('sapain-sess', null); S.open=null; S.wiz=null; S.ranRest=false; S.autoSetup=true; S.chatOpen=false; S.view='today'; try{ history.replaceState(null,'','#today'); }catch(e){} renderAll(); showLogin(); }
 const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64 = str => Uint8Array.from(atob(str), c=>c.charCodeAt(0));
 async function hashPw(pw, salt, iter){
@@ -2358,6 +2391,10 @@ function renderModal(){
       ${activeCounsellors().length?`<div class="who-grid">${activeCounsellors().map(c=>`<button data-act="who" data-id="${esc(c.id)}">${esc(c.name||'Unnamed')}<div class="hint" style="font-weight:400">${esc(c.role||'')}</div></button>`).join('')}</div>`:''}
       <form id="who-form" class="row" style="align-items:flex-end"><div class="field" style="flex:1;min-width:200px"><label for="who-name">Not on the list? Add your name</label><input id="who-name" placeholder="Your full name" autocomplete="name"></div><button class="btn gold" type="submit">Add me</button></form>
     </div>`;
+  } else if(md.type==='hosted-wait'){
+    root.innerHTML = `<div class="login-wrap" role="dialog" aria-modal="true" aria-label="Almost there"><div class="login-card">
+      <div class="row" style="gap:12px;align-items:center">${avatar('lg')}<div><h2>You're almost in</h2><p class="small muted">Your account isn't linked to a counsellor yet. Ask your team head to send you an invite from Setup → Team. This page updates by itself once they do.</p></div></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn ghost" data-act="logout">Log out</button></div></div></div>`;
   } else if(md.type==='login'){
     root.innerHTML = loginHTML(); setTimeout(()=>{ const i=$('#pw-in')||$('#pw-new'); if(i) i.focus(); }, 30);
     if(S.login.step==='counsellor' && !acctHead() && !linkedId()) requestJoin();
@@ -2547,6 +2584,9 @@ document.addEventListener('click', async ev=>{
   if(a==='nyx'){ S.nyx=(S.nyx+1)%NYX.length; renderMain(); return; }
   if(a==='import'){ if(isHead()) $('#import-file').click(); return; }
   if(a==='export'){ if(isHead()) exportExcel(); return; }
+  if(a==='ld-invite'){ ldInvite(el.dataset.id); return; }
+  if(a==='ld-role'){ ldMember(el.dataset.uid, {role:el.dataset.role}); return; }
+  if(a==='ld-active'){ ldMember(el.dataset.uid, {active:!!el.dataset.on}); return; }
   if(a==='login-step'){ S.login.step=el.dataset.s; S.login.err=''; renderModal(); return; }
   if(a==='login-back'){ S.login.step=''; S.login.err=''; renderModal(); return; }
   if(a==='login-as'){ doLogin('counsellor', el.dataset.id); return; }
@@ -2649,7 +2689,7 @@ document.addEventListener('submit', ev=>{ ev.preventDefault(); if(ev.target.id==
   if(ev.target.id==='pw-create'){ (async()=>{ const a=$('#pw-new').value, b2=$('#pw-new2').value; if(a.length<6){ S.login.err='Use at least 6 characters.'; renderModal(); return; } if(a!==b2){ S.login.err='The two passwords don\'t match.'; renderModal(); return; } if(!(await saveAuth(a))){ S.login.err='Couldn\'t save the password. Try again.'; renderModal(); return; } doLogin('admin'); })(); return; }
   if(ev.target.id==='pw-change'){ (async()=>{ if(!(await checkPw($('#pw-cur').value))){ S.login.err='The current password is not right.'; renderModal(); return; } const a=$('#pw-new').value, b2=$('#pw-new2').value; if(a.length<6){ S.login.err='Use at least 6 characters.'; renderModal(); return; } if(a!==b2){ S.login.err='The two new passwords don\'t match.'; renderModal(); return; } if(!(await saveAuth(a))){ S.login.err='Couldn\'t save the password.'; renderModal(); return; } S.modal=null; renderModal(); toast('Admin password changed'); })(); return; }
   if(ev.target.id==='rename-form'){ renameMe($('#rename-in').value); return; } if(ev.target.id==='link-form'){ linkMe('', ($('#link-name').value||'').trim()); return; } if(ev.target.id==='chat-form'){ const i=$('#chat-in'); const q=i.value; i.value=''; chatAsk(q); return; } if(ev.target.id==='add-form') addLead(ev.target); if(ev.target.id==='who-form') addMeAndChoose($('#who-name').value); });
-document.addEventListener('keydown', ev=>{ if(ev.key==='Escape'){ if(S.chatOpen && document.activeElement && document.activeElement.closest && document.activeElement.closest('.chat')){ S.chatOpen=false; renderChat(); return; } if(S.modal){ if(S.modal.type==='daily' || S.modal.type==='login') return; S.modal=null; renderModal(); } else if(S.open){ S.open=null; S.wiz=null; renderDrawer(); } } });
+document.addEventListener('keydown', ev=>{ if(ev.key==='Escape'){ if(S.chatOpen && document.activeElement && document.activeElement.closest && document.activeElement.closest('.chat')){ S.chatOpen=false; renderChat(); return; } if(S.modal){ if(S.modal.type==='daily' || S.modal.type==='login' || S.modal.type==='hosted-wait') return; S.modal=null; renderModal(); } else if(S.open){ S.open=null; S.wiz=null; renderDrawer(); } } });
 window.addEventListener('hashchange', ()=>{ const h=location.hash.slice(1); if(VIEWS.some(v=>v[0]===h) && h!==S.view) goView(h); });
 setInterval(()=>{ if(S.view!=='setup' && (!document.activeElement || !document.activeElement.closest('#main'))) renderMain(); }, 60000);
 
@@ -2689,7 +2729,7 @@ const KB = [
   {k:['setup','settings','configure'], a:()=>VIEW_DESC.setup, go:'setup'},
   {k:['today','queue','my leads'], a:()=>VIEW_DESC.today, go:'today'},
   {k:['guide','how it works','help'], a:()=>VIEW_DESC.guide, go:'guide'},
-  {k:['login','log in','logout','log out','password','admin password','switch user'], a:()=>'When the Lead Desk opens, choose Admin or Counsellor. Admins type the admin password; counsellors tap their name. Press Log out (under your name) to switch to someone else. A team head can change the admin password in Setup → Team.'},
+  {k:['login','log in','logout','log out','password','admin password','switch user'], a:()=> HOSTED ? 'Everyone logs in with their own email and password. Forgot it? Use "Forgot password" on the login page. Press Log out (under your name) to switch to someone else. Team heads invite counsellors under Setup → Team.' : 'When the Lead Desk opens, choose Admin or Counsellor. Admins type the admin password; counsellors tap their name. Press Log out (under your name) to switch to someone else. A team head can change the admin password in Setup → Team.'},
   {k:['rename','change my name','my name','name change'], a:()=>'Press Rename next to your name (top left on a computer, top of the screen on a phone), type the name you want, and save. Everyone on the team sees the new name on your leads, follow-ups and daily report.'},
   {k:['daily report','report','evening report','end of day'], a:()=>'At the end of the day, open Today and press "Daily report". The Lead Desk fills in your leads, calls, connected leads, follow-up calls, Meets and visits booked, deals closed and the month so far from what you logged. Check the numbers, add remarks, then press "Send on WhatsApp" or "Copy report". Team heads see who has sent theirs on the Dashboard.', go:'today'},
   {k:['head','team head','role','roles','access','permission','manager','counsellor access'], a:()=>'There are two roles. Team heads (the owner and anyone given edit access to the Lead Desk) see Dashboard, Insights and Setup, change courses, fees, batches and payment plans, export the CRM, reassign or delete leads, and run the email and Google Sheet connections. Counsellors see Today, Pipeline, the CRM sheet and the Guide, and work on their own leads. A new counsellor opens the Lead Desk, and the team head approves them under Setup → Team.', go:'guide'},

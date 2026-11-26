@@ -1,0 +1,15 @@
+/* Styles for the login and account pages. They reuse the Lead Desk's colours and type. */
+.auth-page{min-height:100vh;display:grid;place-items:center;padding:20px;margin:0 !important;max-width:none !important}
+.auth-card{width:min(440px,100%);display:grid;gap:16px;padding:28px;border:1px solid var(--line);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
+.auth-card h1{font-size:22px;letter-spacing:-.01em}
+.auth-card .brand{display:flex;align-items:center;gap:12px}
+.auth-card .brand img{width:48px;height:48px;border-radius:50%;object-fit:cover}
+.auth-card .brand span{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.auth-card form{display:grid;gap:12px}
+.auth-card label{font-size:13px;font-weight:500}
+.auth-card input{width:100%}
+.auth-msg{font-size:13px;padding:10px 12px;border-radius:10px;border:1px solid var(--line)}
+.auth-msg.err{color:var(--no,#c62828);border-color:currentColor}
+.auth-links{display:flex;justify-content:space-between;gap:10px;font-size:13px;flex-wrap:wrap}
+.auth-links button{background:none;border:0;padding:0;color:var(--ink);text-decoration:underline;cursor:pointer;font:inherit}
+.auth-wide{width:100%;justify-content:center}
